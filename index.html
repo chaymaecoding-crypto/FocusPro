@@ -1,0 +1,534 @@
+
+  <h1 style="text-align:center; color:#0077cc;">FocusPro</h1>
+
+<div class="container" id="pomodoro">
+  <h2>Pomodoro Timer</h2>
+  <span id="timer">25:00</span>
+  <button id="startBtn">Start</button>
+  <button id="pauseBtn">Pause</button>
+  <button id="resetBtn">Reset</button>
+</div>
+
+<div class="container" id="tasks">
+  <h2>Task Manager</h2>
+  <input id="taskInput" placeholder="New Task">
+  <button id="addTaskBtn">Add</button>
+  <ul id="taskList"></ul>
+</div>
+
+<div class="container" id="chatbot">
+  <h2>Chatbot</h2>
+  <div id="chatMessages" style="height:150px; overflow:auto; border:1px solid #ccc; padding:5px;"></div>
+  <input id="chatInput" placeholder="Type a message">
+  <button id="sendMsgBtn">Send</button>
+</div>
+
+<div class="container" id="stats">
+  <h2>Work Hours</h2>
+  <span id="totalTime">0 min</span>
+</div>
+
+window.onload = function() {
+  // --------- Helper ----------
+  function qs(id){ return document.getElementById(id); }
+  function extractYouTubeID(url){
+    if(!url) return null;
+    // handle youtu.be short links
+    const short = url.match(/youtu\.be\/([^\?\&]+)/);
+    if(short) return short[1];
+    // handle full links
+    const full = url.split('v=')[1];
+    if(full) return full.split('&')[0];
+    // handle embed links
+    const embed = url.match(/\/embed\/([^\?\&]+)/);
+    if(embed) return embed[1];
+    return null;
+  }
+
+  // --------- Timer / Pomodoro ----------
+  let minutes = 25;
+  let seconds = 0;
+  let timer = null;
+  let totalMinutes = Number(localStorage.getItem('focuspro_totalMinutes') || 0);
+
+  const timerDisplay = qs('timer');
+  const totalTimeDisplay = qs('totalTime');
+
+  function updateTimerDisplay() {
+    timerDisplay.innerText = `${minutes}:${seconds < 10 ? '0' + seconds : seconds}`;
+  }
+  function saveTotal() {
+    localStorage.setItem('focuspro_totalMinutes', totalMinutes);
+    totalTimeDisplay.innerText = totalMinutes + " min";
+  }
+
+  // initialize displays
+  updateTimerDisplay();
+  saveTotal();
+
+  qs('startBtn').onclick = function() {
+    if(timer) return;
+    timer = setInterval(() => {
+      if(seconds === 0){
+        if(minutes === 0){
+          clearInterval(timer);
+          timer = null;
+          // end of session - add 25 minutes (or whatever the session was)
+          totalMinutes += 25;
+          saveTotal();
+          alert("Pomodoro finished!");
+          // reset to default
+          minutes = 25; seconds = 0;
+          updateTimerDisplay();
+          return;
+        }
+        minutes--;
+        seconds = 59;
+      } else {
+        seconds--;
+      }
+      updateTimerDisplay();
+    }, 1000);
+  }
+
+  qs('pauseBtn').onclick = function() {
+    if(timer) { clearInterval(timer); timer = null; }
+  }
+
+  qs('resetBtn').onclick = function() {
+    if(timer) { clearInterval(timer); timer = null; }
+    minutes = 25; seconds = 0;
+    updateTimerDisplay();
+  }
+
+  // --------- Task Manager (with localStorage) ----------
+  let tasks = JSON.parse(localStorage.getItem('focuspro_tasks') || '[]');
+  const taskInput = qs('taskInput');
+  const addTaskBtn = qs('addTaskBtn');
+  const taskList = qs('taskList');
+
+  function renderTasks(){
+    taskList.innerHTML = '';
+    tasks.forEach((t, idx) => {
+      const li = document.createElement('li');
+      li.style.display = 'flex';
+      li.style.justifyContent = 'space-between';
+      li.style.alignItems = 'center';
+
+      const left = document.createElement('div');
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.checked = !!t.done;
+      checkbox.onchange = () => {
+        tasks[idx].done = checkbox.checked;
+        if(tasks[idx].done) textSpan.style.textDecoration = 'line-through';
+        else textSpan.style.textDecoration = 'none';
+        localStorage.setItem('focuspro_tasks', JSON.stringify(tasks));
+      };
+
+      const textSpan = document.createElement('span');
+      textSpan.textContent = ' ' + t.text;
+      if(t.done) textSpan.style.textDecoration = 'line-through';
+
+      left.appendChild(checkbox);
+      left.appendChild(textSpan);
+
+      const right = document.createElement('div');
+      const del = document.createElement('button');
+      del.textContent = 'Delete';
+      del.style.marginLeft = '8px';
+      del.onclick = () => {
+        tasks.splice(idx,1);
+        localStorage.setItem('focuspro_tasks', JSON.stringify(tasks));
+        renderTasks();
+      };
+      right.appendChild(del);
+
+      li.appendChild(left);
+      li.appendChild(right);
+      taskList.appendChild(li);
+    });
+  }
+
+  addTaskBtn.onclick = () => {
+    const text = taskInput.value.trim();
+    if(!text) return;
+    tasks.push({ text, done: false });
+    localStorage.setItem('focuspro_tasks', JSON.stringify(tasks));
+    taskInput.value = '';
+    renderTasks();
+  }
+
+  renderTasks();
+
+  // --------- Chatbot (English, keyword-based) ----------
+  const chatInput = qs('chatInput');
+  const sendMsgBtn = qs('sendMsgBtn');
+  const chatMessages = qs('chatMessages');
+
+  function appendChat(text, who='bot') {
+    const d = document.createElement('div');
+    d.textContent = (who === 'user' ? 'You: ' : 'FocusPro: ') + text;
+    d.style.marginBottom = '6px';
+    if(who === 'bot') { d.style.color = '#0b57a4'; }
+    else { d.style.fontWeight = '600'; }
+    chatMessages.appendChild(d);
+    chatMessages.scrollTop = chatMessages.scrollHeight;
+  }
+
+  sendMsgBtn.onclick = () => {
+    const raw = chatInput.value.trim();
+    if(!raw) return;
+    const msg = raw.toLowerCase();
+    appendChat(raw, 'user');
+
+    // simple "smart" responses
+    let response = "Keep focusing, you can do it!";
+    if(msg.includes('help') || msg.includes('how') || msg.includes('question')) {
+      response = "Sure — tell me which subject or topic you need help with.";
+    } else if(msg.includes('stress') || msg.includes('anxious') || msg.includes('worried')) {
+      response = "Take 4 deep breaths (4-4-4). After that, do 25 minutes of one small task.";
+    } else if(msg.includes('tired') || msg.includes('sleep') || msg.includes('exhausted')) {
+      response = "If you are very tired, do a 15-30 minute nap, then a short session of study.";
+    } else if(msg.includes('motivat') || msg.includes('inspire')) {
+      response = "You're capable of more than you think — focus on one step now.";
+    } else if(msg.includes('pomodoro') || msg.includes('timer')) {
+      response = "Use the Pomodoro: 25 min work, 5 min break. Start the timer and commit to one session.";
+    } else if(msg.includes('congrats') || msg.includes('done')) {
+      response = "Great job finishing a session — reward yourself with a small break!";
+    }
+
+    appendChat(response, 'bot');
+    chatInput.value = '';
+  }
+
+  // optional: allow Enter to send
+  chatInput.addEventListener('keydown', (e) => { if(e.key === 'Enter') sendMsgBtn.click(); });
+
+  // --------- Motivation Playlist (improved) ----------
+  const videoInput = qs('videoInput');
+  const addVideoBtn = qs('addVideoBtn');
+  const videoList = qs('videoList');
+  const videoPlayer = qs('videoPlayer');
+
+  // persistent playlist
+  let playlist = JSON.parse(localStorage.getItem('focuspro_playlist') || '[]');
+  function renderPlaylist() {
+    videoList.innerHTML = '';
+    playlist.forEach((item, idx) => {
+      const card = document.createElement('div');
+      card.className = 'video-card';
+      card.style.display = 'flex';
+      card.style.justifyContent = 'space-between';
+      card.style.alignItems = 'center';
+      card.style.padding = '8px';
+      card.style.marginBottom = '6px';
+      card.style.background = '#f7fbff';
+      card.style.borderRadius = '6px';
+
+      const left = document.createElement('div');
+      left.style.flex = '1';
+      left.style.marginRight = '8px';
+      // title or url short
+      const title = document.createElement('div');
+      title.textContent = item.title || item.url;
+      title.style.fontSize = '14px';
+      left.appendChild(title);
+
+      const right = document.createElement('div');
+      const playBtn = document.createElement('button');
+      playBtn.textContent = 'Play';
+      playBtn.onclick = () => {
+        videoPlayer.innerHTML = `<iframe width="100%" height="220" src="https://www.youtube.com/embed/${item.id}" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>`;
+      };
+      const delBtn = document.createElement('button');
+      delBtn.textContent = 'Remove';
+      delBtn.style.marginLeft = '8px';
+      delBtn.onclick = () => {
+        playlist.splice(idx,1);
+        localStorage.setItem('focuspro_playlist', JSON.stringify(playlist));
+        renderPlaylist();
+      };
+      right.appendChild(playBtn);
+      right.appendChild(delBtn);
+
+      card.appendChild(left);
+      card.appendChild(right);
+      videoList.appendChild(card);
+    });
+  }
+
+  addVideoBtn.onclick = () => {
+    const url = videoInput.value.trim();
+    if(!url) return;
+    const id = extractYouTubeID(url);
+    if(!id) {
+      alert('Invalid YouTube URL');
+      return;
+    }
+    // optional: try to fetch title? keep simple: store url and id
+    playlist.push({ url, id, title: url });
+    localStorage.setItem('focuspro_playlist', JSON.stringify(playlist));
+    videoInput.value = '';
+    renderPlaylist();
+  }
+
+  renderPlaylist();
+
+  // allow Enter to add video
+  videoInput.addEventListener('keydown', (e) => { if(e.key === 'Enter') addVideoBtn.click(); });
+
+  // --------- End of onload ----------
+};
+window.onload = function() {
+  // --------- Helper ----------
+  function qs(id){ return document.getElementById(id); }
+  function extractYouTubeID(url){
+    if(!url) return null;
+    // handle youtu.be short links
+    const short = url.match(/youtu\.be\/([^\?\&]+)/);
+    if(short) return short[1];
+    // handle full links
+    const full = url.split('v=')[1];
+    if(full) return full.split('&')[0];
+    // handle embed links
+    const embed = url.match(/\/embed\/([^\?\&]+)/);
+    if(embed) return embed[1];
+    return null;
+  }
+
+  // --------- Timer / Pomodoro ----------
+  let minutes = 25;
+  let seconds = 0;
+  let timer = null;
+  let totalMinutes = Number(localStorage.getItem('focuspro_totalMinutes') || 0);
+
+  const timerDisplay = qs('timer');
+  const totalTimeDisplay = qs('totalTime');
+
+  function updateTimerDisplay() {
+    timerDisplay.innerText = `${minutes}:${seconds < 10 ? '0' + seconds : seconds}`;
+  }
+  function saveTotal() {
+    localStorage.setItem('focuspro_totalMinutes', totalMinutes);
+    totalTimeDisplay.innerText = totalMinutes + " min";
+  }
+
+  // initialize displays
+  updateTimerDisplay();
+  saveTotal();
+
+  qs('startBtn').onclick = function() {
+    if(timer) return;
+    timer = setInterval(() => {
+      if(seconds === 0){
+        if(minutes === 0){
+          clearInterval(timer);
+          timer = null;
+          // end of session - add 25 minutes (or whatever the session was)
+          totalMinutes += 25;
+          saveTotal();
+          alert("Pomodoro finished!");
+          // reset to default
+          minutes = 25; seconds = 0;
+          updateTimerDisplay();
+          return;
+        }
+        minutes--;
+        seconds = 59;
+      } else {
+        seconds--;
+      }
+      updateTimerDisplay();
+    }, 1000);
+  }
+
+  qs('pauseBtn').onclick = function() {
+    if(timer) { clearInterval(timer); timer = null; }
+  }
+
+  qs('resetBtn').onclick = function() {
+    if(timer) { clearInterval(timer); timer = null; }
+    minutes = 25; seconds = 0;
+    updateTimerDisplay();
+  }
+
+  // --------- Task Manager (with localStorage) ----------
+  let tasks = JSON.parse(localStorage.getItem('focuspro_tasks') || '[]');
+  const taskInput = qs('taskInput');
+  const addTaskBtn = qs('addTaskBtn');
+  const taskList = qs('taskList');
+
+  function renderTasks(){
+    taskList.innerHTML = '';
+    tasks.forEach((t, idx) => {
+      const li = document.createElement('li');
+      li.style.display = 'flex';
+      li.style.justifyContent = 'space-between';
+      li.style.alignItems = 'center';
+
+      const left = document.createElement('div');
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.checked = !!t.done;
+      checkbox.onchange = () => {
+        tasks[idx].done = checkbox.checked;
+        if(tasks[idx].done) textSpan.style.textDecoration = 'line-through';
+        else textSpan.style.textDecoration = 'none';
+        localStorage.setItem('focuspro_tasks', JSON.stringify(tasks));
+      };
+
+      const textSpan = document.createElement('span');
+      textSpan.textContent = ' ' + t.text;
+      if(t.done) textSpan.style.textDecoration = 'line-through';
+
+      left.appendChild(checkbox);
+      left.appendChild(textSpan);
+
+      const right = document.createElement('div');
+      const del = document.createElement('button');
+      del.textContent = 'Delete';
+      del.style.marginLeft = '8px';
+      del.onclick = () => {
+        tasks.splice(idx,1);
+        localStorage.setItem('focuspro_tasks', JSON.stringify(tasks));
+        renderTasks();
+      };
+      right.appendChild(del);
+
+      li.appendChild(left);
+      li.appendChild(right);
+      taskList.appendChild(li);
+    });
+  }
+
+  addTaskBtn.onclick = () => {
+    const text = taskInput.value.trim();
+    if(!text) return;
+    tasks.push({ text, done: false });
+    localStorage.setItem('focuspro_tasks', JSON.stringify(tasks));
+    taskInput.value = '';
+    renderTasks();
+  }
+
+  renderTasks();
+
+  // --------- Chatbot (English, keyword-based) ----------
+  const chatInput = qs('chatInput');
+  const sendMsgBtn = qs('sendMsgBtn');
+  const chatMessages = qs('chatMessages');
+
+  function appendChat(text, who='bot') {
+    const d = document.createElement('div');
+    d.textContent = (who === 'user' ? 'You: ' : 'FocusPro: ') + text;
+    d.style.marginBottom = '6px';
+    if(who === 'bot') { d.style.color = '#0b57a4'; }
+    else { d.style.fontWeight = '600'; }
+    chatMessages.appendChild(d);
+    chatMessages.scrollTop = chatMessages.scrollHeight;
+  }
+
+  sendMsgBtn.onclick = () => {
+    const raw = chatInput.value.trim();
+    if(!raw) return;
+    const msg = raw.toLowerCase();
+    appendChat(raw, 'user');
+
+    // simple "smart" responses
+    let response = "Keep focusing, you can do it!";
+    if(msg.includes('help') || msg.includes('how') || msg.includes('question')) {
+      response = "Sure — tell me which subject or topic you need help with.";
+    } else if(msg.includes('stress') || msg.includes('anxious') || msg.includes('worried')) {
+      response = "Take 4 deep breaths (4-4-4). After that, do 25 minutes of one small task.";
+    } else if(msg.includes('tired') || msg.includes('sleep') || msg.includes('exhausted')) {
+      response = "If you are very tired, do a 15-30 minute nap, then a short session of study.";
+    } else if(msg.includes('motivat') || msg.includes('inspire')) {
+      response = "You're capable of more than you think — focus on one step now.";
+    } else if(msg.includes('pomodoro') || msg.includes('timer')) {
+      response = "Use the Pomodoro: 25 min work, 5 min break. Start the timer and commit to one session.";
+    } else if(msg.includes('congrats') || msg.includes('done')) {
+      response = "Great job finishing a session — reward yourself with a small break!";
+    }
+
+    appendChat(response, 'bot');
+    chatInput.value = '';
+  }
+
+  // optional: allow Enter to send
+  chatInput.addEventListener('keydown', (e) => { if(e.key === 'Enter') sendMsgBtn.click(); });
+
+  // --------- Motivation Playlist (improved) ----------
+  const videoInput = qs('videoInput');
+  const addVideoBtn = qs('addVideoBtn');
+  const videoList = qs('videoList');
+  const videoPlayer = qs('videoPlayer');
+
+  // persistent playlist
+  let playlist = JSON.parse(localStorage.getItem('focuspro_playlist') || '[]');
+  function renderPlaylist() {
+    videoList.innerHTML = '';
+    playlist.forEach((item, idx) => {
+      const card = document.createElement('div');
+      card.className = 'video-card';
+      card.style.display = 'flex';
+      card.style.justifyContent = 'space-between';
+      card.style.alignItems = 'center';
+      card.style.padding = '8px';
+      card.style.marginBottom = '6px';
+      card.style.background = '#f7fbff';
+      card.style.borderRadius = '6px';
+
+      const left = document.createElement('div');
+      left.style.flex = '1';
+      left.style.marginRight = '8px';
+      // title or url short
+      const title = document.createElement('div');
+      title.textContent = item.title || item.url;
+      title.style.fontSize = '14px';
+      left.appendChild(title);
+
+      const right = document.createElement('div');
+      const playBtn = document.createElement('button');
+      playBtn.textContent = 'Play';
+      playBtn.onclick = () => {
+        videoPlayer.innerHTML = `<iframe width="100%" height="220" src="https://www.youtube.com/embed/${item.id}" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>`;
+      };
+      const delBtn = document.createElement('button');
+      delBtn.textContent = 'Remove';
+      delBtn.style.marginLeft = '8px';
+      delBtn.onclick = () => {
+        playlist.splice(idx,1);
+        localStorage.setItem('focuspro_playlist', JSON.stringify(playlist));
+        renderPlaylist();
+      };
+      right.appendChild(playBtn);
+      right.appendChild(delBtn);
+
+      card.appendChild(left);
+      card.appendChild(right);
+      videoList.appendChild(card);
+    });
+  }
+
+  addVideoBtn.onclick = () => {
+    const url = videoInput.value.trim();
+    if(!url) return;
+    const id = extractYouTubeID(url);
+    if(!id) {
+      alert('Invalid YouTube URL');
+      return;
+    }
+    // optional: try to fetch title? keep simple: store url and id
+    playlist.push({ url, id, title: url });
+    localStorage.setItem('focuspro_playlist', JSON.stringify(playlist));
+    videoInput.value = '';
+    renderPlaylist();
+  }
+
+  renderPlaylist();
+
+  // allow Enter to add video
+  videoInput.addEventListener('keydown', (e) => { if(e.key === 'Enter') addVideoBtn.click(); });
+
+  // --------- End of onload ----------
+};
